@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: demo-app
+  labels:
+    app: postgres
+spec:
+  ports:
+    - port: 5432
+      name: pg
+  clusterIP: None
+  selector:
+    app: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: demo-app
+spec:
+  serviceName: "postgres"
+  replicas: 1 
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:15.15-trixie 
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 5432
+          name: pg
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: pg-secret
+              key: POSTGRES_PASSWORD
+
+        readinessProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - "pg_isready -U postgres -h localhost"
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          timeoutSeconds: 20 
+          failureThreshold: 6
+
+        livenessProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - "pg_isready -U postgres -h localhost || exit 1"
+          initialDelaySeconds: 60
+          periodSeconds: 20
+          timeoutSeconds: 20 
+          failureThreshold: 6
+
+        volumeMounts:
+        - name: pgdata
+          mountPath: /var/lib/postgresql/data
+          subPath: postgres
+
+  volumeClaimTemplates:
+  - metadata:
+      name: pgdata
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 1Gi   # better for minikube
+
